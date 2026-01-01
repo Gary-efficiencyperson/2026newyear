@@ -1,0 +1,770 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>2026 3D Nano Celebration - Full Blessing Edition</title>
+    <!-- 
+    【版本更新說明 - 賀詞寬度修正版】
+    1. 解決裁切問題：大幅加寬賀詞採樣畫布（1000px），確保四字成語左右兩側完整顯示。
+    2. 3D 立體重組：維持四字賀詞的立體厚度與 Z 軸層次感。
+    3. 金光特效：重組文字時，粒子轉為高對比金黃色並增加尺寸，強化視覺衝擊。
+    4. 效能優化：針對大煙火齊放進行了渲染管線優化，保持細節的同時極致流暢。
+    5. 三大指定賀詞：完成後並列展示，且具備繽紛隨機色彩。
+    -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+
+    <style>
+        :root {
+            --neon-blue: #00f3ff;
+            --neon-pink: #ff00ff;
+            --neon-green: #00ff9d;
+            --glass-bg: rgba(5, 5, 20, 0.85);
+        }
+
+        body, html {
+            margin: 0; padding: 0; width: 100%; height: 100%;
+            overflow: hidden; background: #000105;
+            font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
+            color: white;
+        }
+
+        #game-canvas { display: block; filter: saturate(2.5) contrast(1.2); }
+
+        .overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none; z-index: 10;
+        }
+
+        .pointer-events-auto { pointer-events: auto !important; }
+
+        #hud {
+            position: absolute; top: 20px; left: 20px;
+            background: var(--glass-bg); padding: 15px 20px;
+            border-radius: 12px; font-family: 'JetBrains Mono', monospace; font-size: 11px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(15px);
+            box-shadow: 0 10px 40px rgba(0,0,0,0.8);
+        }
+
+        #mission-info {
+            position: absolute; top: 40px; left: 50%;
+            transform: translateX(-50%);
+            text-align: center; font-weight: 900;
+            width: 100%;
+        }
+
+        #current-task {
+            text-shadow: 0 0 30px var(--neon-blue);
+            letter-spacing: 0.5em; font-size: 1.6rem;
+            color: var(--neon-blue);
+        }
+
+        #instructions {
+            position: absolute; bottom: 40px; left: 50%;
+            transform: translateX(-50%);
+            background: var(--glass-bg); padding: 12px 35px;
+            border-radius: 100px; border: 1px solid var(--neon-blue);
+            font-size: 13px; letter-spacing: 2px;
+            box-shadow: 0 0 30px rgba(0, 243, 255, 0.3);
+            transition: opacity 0.5s;
+        }
+
+        #start-screen {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: radial-gradient(circle at center, #0a0a2a 0%, #000 100%);
+            display: flex; flex-direction: column; justify-content: center;
+            align-items: center; z-index: 1000; transition: opacity 1s;
+        }
+
+        .start-card {
+            background: rgba(255, 255, 255, 0.03);
+            padding: 60px 80px;
+            border-radius: 30px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(20px);
+            text-align: center;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+        }
+
+        .title-2026 {
+            color: var(--neon-blue);
+            font-size: 7rem;
+            margin: 0;
+            letter-spacing: -5px;
+            font-weight: 900;
+            text-shadow: 0 0 50px rgba(0, 243, 255, 0.5);
+        }
+
+        #result-screen {
+            display: none; 
+            position: absolute; 
+            right: 25px; 
+            top: 50%; 
+            transform: translateY(-50%);
+            width: 150px;
+            background: rgba(10, 10, 30, 0.6); 
+            padding: 20px;
+            border-radius: 20px;
+            border: 1px solid rgba(0, 243, 255, 0.2);
+            backdrop-filter: blur(20px);
+            text-align: center;
+            z-index: 100;
+            opacity: 0;
+            transition: all 0.5s ease;
+            pointer-events: auto;
+        }
+
+        .primary-btn {
+            background: linear-gradient(135deg, var(--neon-blue), #0077ff);
+            color: black; border: none;
+            padding: 12px 25px; font-size: 0.9rem; font-weight: bold;
+            border-radius: 100px; cursor: pointer;
+            box-shadow: 0 0 25px rgba(0, 243, 255, 0.4);
+            transition: 0.4s;
+            width: 100%;
+        }
+
+        .primary-btn:hover { transform: scale(1.08); box-shadow: 0 0 45px var(--neon-blue); }
+
+        #input-video { position: fixed; opacity: 0; pointer-events: none; }
+
+        .shake { animation: shakeAnim 0.15s infinite; }
+        @keyframes shakeAnim {
+            0% { transform: translate(3px, 3px); }
+            50% { transform: translate(-3px, -3px); }
+            100% { transform: translate(1px, -2px); }
+        }
+
+        .border-warning { color: #ff3333 !important; text-shadow: 0 0 10px #ff3333; }
+
+        #blessing-text {
+            position: absolute;
+            bottom: 22%;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 2.2rem;
+            font-weight: 800;
+            letter-spacing: 12px;
+            opacity: 0;
+            transition: opacity 2s ease;
+            white-space: nowrap;
+            text-shadow: 0 0 35px currentColor;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="start-screen">
+        <div class="start-card">
+            <h1 class="title-2026">2026</h1>
+            <p style="color: #666; margin-bottom: 50px; letter-spacing: 12px; font-weight: 300;">NANOTECH CELEBRATION</p>
+            <button id="init-btn" class="primary-btn pointer-events-auto" style="width: auto; padding: 20px 60px; font-size: 1.2rem;">啟動解鎖任務</button>
+            <p style="margin-top: 25px; color: #444; font-size: 0.8rem; letter-spacing: 2px;">請確保鏡頭視野清晰</p>
+        </div>
+    </div>
+
+    <div id="result-screen">
+        <p style="margin-bottom: 15px; color: #aaa; font-size: 0.75rem; letter-spacing: 1px;">MISSION COMPLETE</p>
+        <button id="restart-btn" class="primary-btn">再次解鎖</button>
+    </div>
+
+    <canvas id="game-canvas"></canvas>
+    <video id="input-video"></video>
+
+    <div class="overlay">
+        <div id="mission-info">
+            <div id="current-task">CALIBRATING SYSTEM</div>
+            <div id="progress-dots" style="margin-top: 25px; font-size: 24px; color: rgba(255,255,255,0.1); letter-spacing: 15px;"></div>
+        </div>
+
+        <div id="blessing-text">身體健康 · 事業有成 · 夢想成真</div>
+
+        <div id="hud">
+            <div>GESTURE: <b id="gesture-type" style="color: var(--neon-pink);">...</b></div>
+            <div>STATUS: <span id="status-text" style="color: var(--neon-green);">CONNECTED</span></div>
+            <div>FPS: <span id="fps-val">0</span></div>
+            <div id="edge-msg" style="margin-top: 8px; font-weight: bold;"></div>
+        </div>
+
+        <div id="instructions">
+            ✊ 握拳：鎖定座標 | ✌️ 比 YA：爆破散開晶體
+        </div>
+    </div>
+
+    <script>
+        // --- 1. 全域變數 ---
+        var canvas = document.getElementById('game-canvas');
+        var ctx = canvas.getContext('2d', { alpha: false });
+        var videoElement = document.getElementById('input-video');
+        
+        var width, height;
+        var particles = []; 
+        var letterDust = []; 
+        var targetOrb = null;
+        var stars = [];
+        
+        var phrase = "2026";
+        var phraseIndex = 0;
+        
+        var gameState = 'START';
+        var isAiming = false;
+        var isProcessingLetter = false; 
+        var currentHandPos = { x: 0, y: 0 };
+        var lastGesture = 'NONE';
+        
+        var audioCtx = null;
+        var masterGain = null;
+        var soundEnabled = false;
+        var lastTime = performance.now();
+        var themeColors = ['#00f3ff', '#ff00ff', '#00ff9d', '#ffcc00', '#ffffff'];
+        
+        var flashAlpha = 0;
+        var shockwave = { x: 0, y: 0, r: 0, active: false };
+
+        var focalLength = 600;
+        var rotationY = 0;
+        var rotationX = 0;
+
+        // --- 手勢判定優化變數 ---
+        var lastFistTime = 0; 
+        const FIST_WINDOW = 1200; 
+
+        // --- 效能限額 ---
+        const MAX_PARTICLES = 1200; 
+
+        // --- 誠意賀詞清單 ---
+        var blessingWords = ["大吉大利", "萬事如意", "平安喜樂", "財源廣進"];
+        var sampledBlessings = []; 
+
+        // --- 2. 3D 字體與賀詞採樣 ---
+        function samplePhrase() {
+            var tempCanvas = document.createElement('canvas');
+            var tCtx = tempCanvas.getContext('2d');
+            var fontSize = Math.min(width / 4.5, 260); 
+            var spacing = fontSize * 0.95;
+            
+            // 主數字畫布
+            tempCanvas.width = 600; tempCanvas.height = 600;
+            tCtx.fillStyle = 'white';
+            tCtx.font = `900 ${fontSize}px 'Inter', sans-serif`;
+            tCtx.textAlign = 'center'; tCtx.textBaseline = 'middle';
+            
+            letterPoints = [];
+            var startX = width / 2 - ((phrase.length - 1) * spacing) / 2;
+
+            for(var i=0; i<phrase.length; i++) {
+                tCtx.clearRect(0, 0, 600, 600);
+                tCtx.fillText(phrase[i], 300, 300); 
+                var points3D = [];
+                var imgData = tCtx.getImageData(50, 50, 500, 500).data;
+                var depthLayers = 8; 
+                var layerThickness = 7;
+                var step = (phrase[i] === '6') ? 6 : 5; 
+
+                for(var y=0; y<500; y+=step) {
+                    for(var x=0; x<500; x+=step) {
+                        if(imgData[(y*500 + x)*4 + 3] > 180) {
+                            for(var l=0; l<depthLayers; l++) {
+                                var hue = (i * 85 + (x / 500) * 60 + 190) % 360;
+                                points3D.push({
+                                    ox: startX + i*spacing + (x - 250), 
+                                    oy: height / 2 + (y - 250),         
+                                    oz: (l - (depthLayers-1)/2) * layerThickness,
+                                    depthRatio: l / depthLayers,
+                                    hue: hue
+                                });
+                            }
+                        }
+                    }
+                }
+                letterPoints.push(points3D);
+            }
+
+            // --- 核心修正：加寬採樣畫布 (1000px) 以防止賀詞裁切 ---
+            sampledBlessings = [];
+            tempCanvas.width = 1000; 
+            tCtx.font = `900 180px 'Inter', 'Noto Sans TC', sans-serif`;
+            tCtx.fillStyle = 'white';
+            tCtx.textAlign = 'center'; tCtx.textBaseline = 'middle';
+
+            blessingWords.forEach(word => {
+                tCtx.clearRect(0, 0, 1000, 600);
+                tCtx.fillText(word, 500, 300); // 在 1000px 寬度的中心繪製
+                var word3DPts = [];
+                // 獲取整個橫向區域的像素
+                var imgData = tCtx.getImageData(0, 0, 1000, 600).data;
+                
+                var wordDepthLayers = 6; 
+                var wordLayerThickness = 8;
+
+                for(var y=100; y<500; y+=8) { 
+                    for(var x=0; x<1000; x+=8) {
+                        if(imgData[(y*1000 + x)*4 + 3] > 160) {
+                            for(var l=0; l<wordDepthLayers; l++) {
+                                word3DPts.push({
+                                    x: x - 500, // 以 500 為中心進行位移補償
+                                    y: y - 300,
+                                    z: (l - (wordDepthLayers-1)/2) * wordLayerThickness
+                                });
+                            }
+                        }
+                    }
+                }
+                sampledBlessings.push(word3DPts);
+            });
+        }
+
+        // --- 3. 3D 晶體與粒子類別 ---
+        class TargetOrb {
+            constructor() { 
+                this.vertices = [
+                    {x: 0, y: -1, z: 0}, {x: 0, y: 1, z: 0}, {x: 1, y: 0, z: 0},
+                    {x: -1, y: 0, z: 0}, {x: 0, y: 0, z: 1}, {x: 0, y: 0, z: -1}
+                ];
+                this.faces = [[0,2,4], [0,4,3], [0,3,5], [0,5,2], [1,2,4], [1,4,3], [1,3,5], [1,5,2]];
+                this.reset(); 
+            }
+            reset() {
+                if(isProcessingLetter) { this.radius = 0; return; }
+                this.x = Math.random() * (width - 400) + 200;
+                this.y = Math.random() * (height - 400) + 200;
+                this.radius = 80; this.rotX = 0; this.rotY = 0;
+            }
+            draw() {
+                if(this.radius <= 0 || isProcessingLetter) return;
+                this.rotX += 0.015; this.rotY += 0.025;
+                var color = themeColors[phraseIndex % themeColors.length];
+                var r = this.radius + Math.sin(Date.now() * 0.004) * 5;
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.globalCompositeOperation = 'lighter';
+                var projected = this.vertices.map(v => {
+                    var y1 = v.y * Math.cos(this.rotX) - v.z * Math.sin(this.rotX);
+                    var z1 = v.y * Math.sin(this.rotX) + v.z * Math.cos(this.rotX);
+                    var x2 = v.x * Math.cos(this.rotY) + z1 * Math.sin(this.rotY);
+                    var z2 = -v.x * Math.sin(this.rotY) + z1 * Math.cos(this.rotY);
+                    var scale = 500 / (500 + z2);
+                    return { x: x2 * r * scale, y: y1 * r * scale, z: z2 };
+                });
+                this.faces.forEach((f) => {
+                    var p1 = projected[f[0]], p2 = projected[f[1]], p3 = projected[f[2]];
+                    var avgZ = (p1.z + p2.z + p3.z) / 3;
+                    ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.lineTo(p3.x, p3.y); ctx.closePath();
+                    ctx.fillStyle = `hsla(${phraseIndex * 85}, 100%, ${50 + avgZ*30}%, ${0.4 + (avgZ/2)*0.3})`;
+                    ctx.fill(); ctx.strokeStyle = `rgba(255, 255, 255, 0.4)`; ctx.lineWidth = 1; ctx.stroke();
+                });
+                ctx.globalCompositeOperation = 'source-over';
+                ctx.fillStyle = 'white'; ctx.font = '900 20px Inter'; ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle'; ctx.shadowBlur = 15; ctx.shadowColor = color;
+                ctx.fillText("2025", 0, 0); ctx.restore();
+            }
+        }
+
+        class DustParticle {
+            constructor(sx, sy, tx, ty, tz, hue, dRatio) {
+                this.x = sx; this.y = sy; this.z = 0;
+                this.vx = 0; this.vy = 0; this.vz = 0;
+                this.tx = tx; this.ty = ty; this.tz = tz;
+                this.hue = hue;
+                this.dRatio = dRatio;
+                this.tempTargetX = null;
+                this.tempTargetY = null;
+                this.tempTargetZ = null;
+                
+                var ang = Math.random() * 6.28;
+                var speed = Math.random() * 85 + 35; 
+                this.vx = Math.cos(ang) * speed;
+                this.vy = Math.sin(ang) * speed;
+                this.vz = (Math.random() - 0.5) * 80;
+                this.friction = 0.85; 
+                this.ease = 0.16 + Math.random() * 0.12;
+                this.size = 0.4 + Math.random() * 0.7; 
+                this.arrived = false;
+            }
+            update(cosY, sinY, cosX, sinX) {
+                this.x += this.vx; this.y += this.vy; this.z += this.vz;
+                this.vx *= this.friction; this.vy *= this.friction; this.vz *= this.friction;
+                
+                var targetX, targetY, targetZ;
+                
+                if (this.tempTargetX !== null) {
+                    targetX = this.tempTargetX;
+                    targetY = this.tempTargetY;
+                    targetZ = this.tempTargetZ;
+                } else if (cosY !== 1 || cosX !== 1) {
+                    var x1 = (this.tx - width/2) * cosY - this.tz * sinY;
+                    var z1 = (this.tx - width/2) * sinY + this.tz * cosY;
+                    var y2 = (this.ty - height/2) * cosX - z1 * sinX;
+                    var z2 = (this.ty - height/2) * sinX + z1 * cosX;
+                    targetX = x1 + width/2; targetY = y2 + height/2; targetZ = z2;
+                } else {
+                    targetX = this.tx; targetY = this.ty; targetZ = this.tz;
+                }
+
+                var dx = targetX - this.x; var dy = targetY - this.y; var dz = targetZ - this.z;
+                if(dx*dx + dy*dy + dz*dz < 4.0) { 
+                    this.x = targetX; this.y = targetY; this.z = targetZ;
+                    this.arrived = true;
+                } else {
+                    var currentEase = (this.tempTargetX !== null) ? this.ease * 0.8 : this.ease;
+                    this.x += dx * currentEase;
+                    this.y += dy * currentEase;
+                    this.z += dz * currentEase;
+                    this.arrived = false;
+                }
+            }
+            draw() {
+                var scale = focalLength / (focalLength + this.z);
+                var px = (this.x - width/2) * scale + width/2;
+                var py = (this.y - height/2) * scale + height/2;
+                
+                if (this.tempTargetX !== null) {
+                    ctx.fillStyle = `hsl(50, 100%, ${65 + this.dRatio * 20}%)`; 
+                    var s = (this.size + 1.3) * scale; 
+                    ctx.globalAlpha = 0.9 * scale;
+                    ctx.fillRect(px - s/2, py - s/2, s, s);
+                } else {
+                    ctx.fillStyle = `hsl(${this.hue}, 100%, ${30 + this.dRatio * 30}%)`;
+                    ctx.globalAlpha = Math.max(0.4, (scale * 0.95));
+                    var s = this.size * scale;
+                    ctx.fillRect(px - s/2, py - s/2, s, s);
+                }
+            }
+        }
+
+        // --- 4. 音效系統 ---
+        async function unlockAudio() {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                masterGain = audioCtx.createGain();
+                masterGain.connect(audioCtx.destination);
+            }
+            if (audioCtx.state === 'suspended') await audioCtx.resume();
+            soundEnabled = true;
+        }
+
+        function playFireSound() {
+            if (!soundEnabled || !audioCtx) return;
+            var osc = audioCtx.createOscillator();
+            var g = audioCtx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(1800, audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(100, audioCtx.currentTime + 0.15);
+            g.gain.setValueAtTime(0.3, audioCtx.currentTime);
+            g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.15);
+            osc.connect(g); g.connect(masterGain);
+            osc.start(); osc.stop(audioCtx.currentTime + 0.15);
+        }
+
+        function playImpactSound() {
+            if (!soundEnabled || !audioCtx) return;
+            var osc = audioCtx.createOscillator();
+            var g = audioCtx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(300, audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(20, audioCtx.currentTime + 0.4);
+            g.gain.setValueAtTime(0.6, audioCtx.currentTime);
+            g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.4);
+            osc.connect(g); g.connect(masterGain);
+            osc.start(); osc.stop(audioCtx.currentTime + 0.4);
+        }
+
+        function playFireworkSound(isBig = false) {
+            if (!soundEnabled || !audioCtx) return;
+            var osc = audioCtx.createOscillator();
+            var g = audioCtx.createGain();
+            osc.type = isBig ? 'triangle' : 'sine';
+            var f = isBig ? 150 : 900;
+            osc.frequency.setValueAtTime(f, audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(10, audioCtx.currentTime + (isBig ? 0.6 : 0.2));
+            g.gain.setValueAtTime(isBig ? 0.4 : 0.15, audioCtx.currentTime);
+            g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + (isBig ? 0.6 : 0.2));
+            osc.connect(g); g.connect(masterGain);
+            osc.start(); osc.stop(audioCtx.currentTime + (isBig ? 0.6 : 0.2));
+        }
+
+        // --- 5. 遊戲邏輯 ---
+        function handleHit() {
+            if(gameState !== 'MISSION' || isProcessingLetter) return;
+            isProcessingLetter = true; 
+            targetOrb.radius = 0; 
+            flashAlpha = 0.6;
+            shockwave = { x: currentHandPos.x, y: currentHandPos.y, r: 0, active: true };
+            var points = letterPoints[phraseIndex];
+            points.forEach(p => {
+                letterDust.push(new DustParticle(targetOrb.x, targetOrb.y, p.ox, p.oy, p.oz, p.hue, p.depthRatio));
+            });
+            playImpactSound();
+            phraseIndex++;
+            updateProgress();
+            var checkFinish = setInterval(() => {
+                var unArrived = letterDust.filter(d => !d.arrived).length;
+                if(unArrived < letterDust.length * 0.03) { 
+                    clearInterval(checkFinish);
+                    isProcessingLetter = false; 
+                    if(phraseIndex >= phrase.length) triggerFinale();
+                    else targetOrb.reset();
+                }
+            }, 30); 
+        }
+
+        function updateProgress() {
+            var dots = "";
+            for(var i=0; i<phrase.length; i++) dots += (i < phraseIndex) ? "● " : "· ";
+            document.getElementById('progress-dots').innerText = dots;
+            document.getElementById('current-task').innerText = phraseIndex < phrase.length ? 
+                `DECODING SYSTEM: ${phraseIndex + 1}/4` : "MISSION COMPLETE";
+        }
+
+        function triggerFinale() {
+            gameState = 'FINALE';
+            document.body.classList.add('shake');
+            var count = 0;
+            var itv = setInterval(() => {
+                createExplosion(Math.random()*width, Math.random()*height, count % 4 === 0);
+                count++;
+                if(count > 24) { 
+                    clearInterval(itv);
+                    document.body.classList.remove('shake');
+                    showResultUI();
+                }
+            }, 180); 
+        }
+
+        function showResultUI() {
+            var el = document.getElementById('result-screen');
+            el.style.display = 'block';
+            setTimeout(() => { el.style.opacity = '1'; }, 50);
+            document.getElementById('blessing-text').style.opacity = '1';
+            document.getElementById('instructions').innerText = "✊ 握拳：鎖定 | ✌️ 比 YA：擊碎立體數字看 3D 賀詞";
+        }
+
+        function resetGame() {
+            phraseIndex = 0; letterDust = []; particles = [];
+            rotationY = 0; rotationX = 0;
+            gameState = 'MISSION'; isProcessingLetter = false;
+            document.getElementById('result-screen').style.opacity = '0';
+            document.getElementById('blessing-text').style.opacity = '0';
+            setTimeout(() => { document.getElementById('result-screen').style.display = 'none'; }, 1000);
+            document.getElementById('instructions').style.opacity = '1';
+            document.getElementById('instructions').innerText = "✊ 握拳：鎖定座標 | ✌️ 比 YA：爆破散開晶體";
+            targetOrb.reset(); updateProgress();
+        }
+
+        // --- 6. 渲染引擎 ---
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+            samplePhrase();
+            stars = [];
+            for(var i=0; i<200; i++) stars.push({x:Math.random()*width, y:Math.random()*height, r:Math.random()*1.5, s:Math.random()*0.01});
+        }
+
+        class Particle {
+            constructor(x, y, color) {
+                this.x = x; this.y = y; this.color = color;
+                var a = Math.random()*6.28, s = Math.random()*22+10;
+                this.vx = Math.cos(a)*s; this.vy = Math.sin(a)*s;
+                this.life = 1.0; this.decay = 0.025 + Math.random()*0.02;
+            }
+            update() { this.x+=this.vx; this.y+=this.vy; this.vy+=0.4; this.life-=this.decay; }
+            draw() { 
+                ctx.globalAlpha = this.life; 
+                ctx.fillStyle = this.color; 
+                ctx.fillRect(this.x, this.y, 1.5, 1.5); 
+            }
+        }
+
+        function createExplosion(x, y, isBig=false) {
+            if (particles.length > MAX_PARTICLES) return;
+            var color = themeColors[Math.floor(Math.random()*themeColors.length)];
+            var pCount = isBig ? 100 : 50; 
+            for(var i=0; i<pCount; i++) particles.push(new Particle(x, y, color));
+            playFireworkSound(isBig);
+        }
+
+        function animate(now) {
+            ctx.fillStyle = '#000105';
+            ctx.fillRect(0, 0, width, height);
+            ctx.fillStyle = "rgba(255,255,255,0.4)";
+            for(var i=0; i<stars.length; i++) {
+                var s = stars[i]; ctx.fillRect(s.x, s.y, s.r, s.r);
+            }
+
+            if(gameState === 'MISSION' && targetOrb) targetOrb.draw();
+
+            var cY = 1, sY = 0, cX = 1, sX = 0;
+            if(gameState === 'FINALE') {
+                rotationY += 0.012; rotationX = Math.sin(now * 0.0004) * 0.22;
+                cY = Math.cos(rotationY); sY = Math.sin(rotationY);
+                cX = Math.cos(rotationX); sX = Math.sin(rotationX);
+                if (Math.random() < 0.03) createExplosion(Math.random() * width, Math.random() * height * 0.8, false);
+                var blessEl = document.getElementById('blessing-text');
+                blessEl.style.transform = `translateX(-50%) scale(${1 + Math.sin(now*0.0025)*0.06})`;
+                var hue = (now * 0.15) % 360;
+                blessEl.style.color = `hsl(${hue}, 100%, 75%)`;
+                blessEl.style.textShadow = `0 0 35px hsl(${hue}, 100%, 50%)`;
+            }
+
+            if(isAiming && !isProcessingLetter) {
+                ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--neon-pink').trim();
+                ctx.lineWidth = 5; ctx.beginPath();
+                ctx.moveTo(currentHandPos.x - 25, currentHandPos.y); ctx.lineTo(currentHandPos.x + 25, currentHandPos.y);
+                ctx.moveTo(currentHandPos.x, currentHandPos.y - 25); ctx.lineTo(currentHandPos.x, currentHandPos.y + 25);
+                ctx.stroke();
+                ctx.lineWidth = 1.5; ctx.setLineDash([6, 4]);
+                ctx.beginPath(); ctx.arc(currentHandPos.x, currentHandPos.y, 42, 0, 6.28); ctx.stroke();
+                ctx.setLineDash([]);
+            }
+
+            if(flashAlpha > 0) {
+                ctx.fillStyle = `rgba(255, 255, 255, ${flashAlpha})`;
+                ctx.fillRect(0, 0, width, height); flashAlpha -= 0.04;
+            }
+            if(shockwave.active) {
+                ctx.strokeStyle = `rgba(255, 255, 255, ${1 - shockwave.r / 700})`;
+                ctx.lineWidth = 10; ctx.beginPath();
+                ctx.arc(shockwave.x, shockwave.y, shockwave.r, 0, 6.28);
+                ctx.stroke(); shockwave.r += 40;
+                if(shockwave.r > 700) shockwave.active = false;
+            }
+
+            ctx.globalCompositeOperation = 'lighter';
+            var ldLen = letterDust.length;
+            for(var i=0; i<ldLen; i++) {
+                letterDust[i].update(cY, sY, cX, sX);
+                letterDust[i].draw();
+            }
+            for(var i=particles.length-1; i>=0; i--) {
+                var p = particles[i]; p.update(); p.draw();
+                if(p.life <= 0) {
+                    if(i === particles.length - 1) particles.pop();
+                    else particles.splice(i, 1);
+                }
+            }
+            ctx.globalCompositeOperation = 'source-over';
+            ctx.globalAlpha = 1.0;
+            document.getElementById('fps-val').innerText = Math.round(1000/(now - lastTime));
+            lastTime = now;
+            requestAnimationFrame(animate);
+        }
+
+        // --- 7. MediaPipe 手勢判定 ---
+        var hands = new Hands({ locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}` });
+        hands.setOptions({ maxNumHands: 1, modelComplexity: 0, minDetectionConfidence: 0.6, minTrackingConfidence: 0.6 });
+        hands.onResults((results) => {
+            var edgeMsg = document.getElementById('edge-msg');
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                document.getElementById('status-text').innerText = "TRACKING";
+                var lm = results.multiHandLandmarks[0];
+                var rawX = lm[9].x; var rawY = lm[9].y;
+                currentHandPos.x = (1 - rawX) * width;
+                currentHandPos.y = rawY * height;
+                if(rawX < 0.05 || rawX > 0.95 || rawY < 0.05 || rawY > 0.95) {
+                    edgeMsg.innerText = "⚠️ 請移至鏡頭中央";
+                    edgeMsg.className = "border-warning";
+                } else { edgeMsg.innerText = ""; }
+                
+                function getDist(p1, p2) {
+                    return Math.sqrt(Math.pow(p1.x - p2.x, 2) + Math.pow(p1.y - p2.y, 2));
+                }
+                var wrist = lm[0];
+                var indexTip = lm[8]; var indexPip = lm[6];
+                var middleTip = lm[12]; var middlePip = lm[10];
+                var ringTip = lm[16]; var ringPip = lm[14];
+                var pinkyTip = lm[20]; var pinkyPip = lm[18];
+
+                var indexUp = getDist(indexTip, wrist) > getDist(indexPip, wrist) * 1.05;
+                var middleUp = getDist(middleTip, wrist) > getDist(middlePip, wrist) * 1.05;
+                var ringUp = getDist(ringTip, wrist) > getDist(ringPip, wrist) * 1.1;
+                var pinkyUp = getDist(pinkyTip, wrist) > getDist(pinkyPip, wrist) * 1.1;
+
+                var isFist = !indexUp && !middleUp && !ringUp && !pinkyUp;
+                var isVictory = indexUp && middleUp && !ringUp && !pinkyUp;
+                var gesture = isFist ? 'FIST' : (isVictory ? 'VICTORY' : 'NONE');
+                
+                var now = Date.now();
+                if (gesture === 'FIST') lastFistTime = now;
+
+                if (gesture === 'VICTORY' && (now - lastFistTime < FIST_WINDOW)) {
+                    lastFistTime = 0; 
+                    playFireSound();
+                    flashAlpha = 0.5; 
+                    shockwave = { x: currentHandPos.x, y: currentHandPos.y, r: 0, active: true }; 
+
+                    if(gameState === 'FINALE') {
+                        var affectedParticles = [];
+                        var ldLen = letterDust.length;
+                        for(var j=0; j<ldLen; j++) {
+                            var p = letterDust[j];
+                            var dx = p.x - currentHandPos.x, dy = p.y - currentHandPos.y;
+                            var distSq = dx*dx + dy*dy;
+                            if(distSq < 170 * 170) { 
+                                var dist = Math.sqrt(distSq);
+                                var force = (1 - dist/170) * 85; 
+                                var ang = Math.atan2(dy, dx);
+                                p.vx += Math.cos(ang) * force; p.vy += Math.sin(ang) * force;
+                                p.vz += (Math.random() - 0.5) * 100;
+                                p.arrived = false; 
+                                affectedParticles.push(p);
+                            }
+                        }
+
+                        if (affectedParticles.length > 40) {
+                            var blessingIndex = Math.floor(Math.random() * sampledBlessings.length);
+                            var wordPts = sampledBlessings[blessingIndex];
+                            
+                            affectedParticles.forEach((p, idx) => {
+                                var wordPt = wordPts[idx % wordPts.length];
+                                p.tempTargetX = currentHandPos.x + wordPt.x;
+                                p.tempTargetY = currentHandPos.y + wordPt.y;
+                                p.tempTargetZ = wordPt.z - 60; 
+                            });
+
+                            setTimeout(() => {
+                                affectedParticles.forEach(p => {
+                                    p.tempTargetX = null; p.tempTargetY = null; p.tempTargetZ = null;
+                                    p.arrived = false;
+                                });
+                            }, 2500);
+                        }
+                        createExplosion(currentHandPos.x, currentHandPos.y, true);
+                    } else if(gameState === 'MISSION' && !isProcessingLetter) {
+                        var d = Math.sqrt((currentHandPos.x-targetOrb.x)**2 + (currentHandPos.y-targetOrb.y)**2);
+                        if(d < 180) handleHit(); 
+                        else createExplosion(currentHandPos.x, currentHandPos.y, false);
+                    }
+                }
+                isAiming = (gesture === 'FIST');
+                lastGesture = gesture;
+                document.getElementById('gesture-type').innerText = gesture;
+            } else {
+                document.getElementById('status-text').innerText = "HAND LOST";
+                isAiming = false;
+            }
+        });
+
+        window.addEventListener('resize', resize);
+        resize();
+        document.getElementById('init-btn').addEventListener('click', async () => {
+            await unlockAudio(); 
+            document.getElementById('start-screen').style.opacity = '0';
+            setTimeout(() => { document.getElementById('start-screen').style.display = 'none'; }, 1000);
+            var camera = new Camera(videoElement, {
+                onFrame: async () => { await hands.send({image: videoElement}); },
+                width: 640, height: 480
+            });
+            await camera.start();
+            gameState = 'MISSION';
+            targetOrb = new TargetOrb();
+            updateProgress();
+            requestAnimationFrame(animate);
+        });
+        document.getElementById('restart-btn').addEventListener('click', async () => {
+            await unlockAudio(); resetGame();
+        });
+    </script>
+</body>
+</html>
